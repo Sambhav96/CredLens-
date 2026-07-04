@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: creditsight
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  celery_critical:
+    build: .
+    command: celery -A app.core.celery.celery_app worker -Q critical -c 4 --loglevel=info
+    environment:
+      - REDIS_URI=redis://redis:6379/0
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/creditsight
+    depends_on:
+      - redis
+      - db
+
+  celery_ml:
+    build: .
+    command: celery -A app.core.celery.celery_app worker -Q ml,ai -c 2 --loglevel=info
+    environment:
+      - REDIS_URI=redis://redis:6379/0
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/creditsight
+    depends_on:
+      - redis
+      - db
+
+  celery_reports:
+    build: .
+    command: celery -A app.core.celery.celery_app worker -Q reports -c 1 --loglevel=info
+    environment:
+      - REDIS_URI=redis://redis:6379/0
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/creditsight
+    depends_on:
+      - redis
+      - db
+
+  flower:
+    image: mher/flower
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - FLOWER_PORT=5555
+    ports:
+      - "5555:5555"
+    depends_on:
+      - redis
+
+volumes:
+  postgres_data:
+  redis_data:
